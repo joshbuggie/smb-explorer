@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --bg: #f6f5f1;
+  --surface: #ffffff;
+  --raised: #eeece6;
+  --line: #dfdcd3;
+  --text: #1c1b18;
+  --muted: #6d6a61;
+  --accent: #b9480f;
+  --accent-fg: #ffffff;
+  --danger: #b42318;
+  --kind-folder: #b9730f;
+  --kind-image: #0f7b55;
+  --kind-video: #7a3fd0;
+  --kind-audio: #0b6fa8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0d0e10;
+    --surface: #15171a;
+    --raised: #1d2024;
+    --line: #2a2d32;
+    --text: #eceae5;
+    --muted: #9b978d;
+    --accent: #f5924a;
+    --accent-fg: #1b0f05;
+    --danger: #ff8a7a;
+    --kind-folder: #f0b354;
+    --kind-image: #4fd1a1;
+    --kind-video: #b794f6;
+    --kind-audio: #63b9ec;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-danger: var(--danger);
+  --color-kind-folder: var(--kind-folder);
+  --color-kind-image: var(--kind-image);
+  --color-kind-video: var(--kind-video);
+  --color-kind-audio: var(--kind-audio);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+/* Long folders stay cheap to scroll: rows off screen are not laid out. */
+.file-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3.5rem;
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
