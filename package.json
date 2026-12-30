@@ -1,12 +1,20 @@
 {
   "name": "smb-explorer",
   "version": "0.1.0",
+  "description": "Browse and play the photos, videos and music on an SMB share from any browser, streamed exactly as stored.",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.mts",
+    "test:share": "docker build -t smbx-test-samba dev/test-share && docker run -d --rm --name smbx-test-samba -p 127.0.0.1:4450:445 smbx-test-samba",
+    "test:share:stop": "docker stop smbx-test-samba",
+    "test:release": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:integration"
   },
   "dependencies": {
     "@clinth/smb3-client": "0.3.0",
@@ -18,12 +26,13 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "20.19.43",
+    "@types/node": "22.20.8",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "eslint": "10.17.0",
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
   }
 }

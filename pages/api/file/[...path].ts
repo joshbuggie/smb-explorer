@@ -1,10 +1,10 @@
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { NextApiRequest, NextApiResponse } from "next";
+import { failureStatus, segmentsAfter, sessionOf } from "@/lib/api";
 import { mediaType } from "@/lib/media";
-import { decodeSegments } from "@/lib/paths";
-import { COOKIE_NAME, unseal } from "@/lib/session-cookie";
-import { openFile, SmbFailure, statFile, type FileInfo, type OpenFile } from "@/lib/smb";
+import { parseRange } from "@/lib/range";
+import { openFile, statFile, type FileInfo, type OpenFile } from "@/lib/smb";
 
 // This endpoint lives in the Pages Router on purpose. App Router route
 // handlers drop the Content-Length header from every response and send the
@@ -22,29 +22,6 @@ const ROUTE_PREFIX = "/api/file/";
 
 /** Bytes requested from the share per read; the SMB client splits this into pipelined requests. */
 const READ_SIZE = 2 * 1024 * 1024;
-
-type ByteRange = { start: number; end: number };
-
-/**
- * Parses a single-range `Range` header. Returns `null` to serve the whole
- * file, or `"unsatisfiable"` when the range lies outside it.
- */
-function parseRange(header: string | undefined, size: number): ByteRange | null | "unsatisfiable" {
-  if (!header) return null;
-  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
-  if (!match || (match[1] === "" && match[2] === "")) return null;
-
-  if (match[1] === "") {
-    const suffix = Number(match[2]);
-    if (suffix === 0 || size === 0) return "unsatisfiable";
-    return { start: Math.max(0, size - suffix), end: size - 1 };
-  }
-
-  const start = Number(match[1]);
-  const end = match[2] === "" ? size - 1 : Math.min(Number(match[2]), size - 1);
-  if (!Number.isSafeInteger(start) || start >= size || end < start) return "unsatisfiable";
-  return { start, end };
-}
 
 function etagOf(info: FileInfo): string {
   return `W/"${info.size.toString(16)}-${info.mtime.getTime().toString(16)}"`;
@@ -68,30 +45,6 @@ function fileHeaders(name: string, info: FileInfo, download: boolean): Record<st
   };
   if (info.mtime.getTime() > 0) headers["Last-Modified"] = info.mtime.toUTCString();
   return headers;
-}
-
-function failureStatus(err: unknown): { status: number; message: string } {
-  if (err instanceof SmbFailure) {
-    const status =
-      err.kind === "not-found" || err.kind === "is-a-folder" || err.kind === "not-a-folder"
-        ? 404
-        : err.kind === "denied"
-          ? 403
-          : err.kind === "auth"
-            ? 401
-            : 502;
-    return { status, message: err.message };
-  }
-  console.error("File request failed", err);
-  return { status: 500, message: "The file could not be read." };
-}
-
-/** The share path named by the request URL, decoded exactly once from its raw form. */
-function segmentsOf(url: string): string[] | null {
-  const pathname = url.split("?", 1)[0];
-  if (!pathname.startsWith(ROUTE_PREFIX)) return null;
-  const segments = decodeSegments(pathname.slice(ROUTE_PREFIX.length).split("/").filter(Boolean));
-  return segments && segments.length >= 2 ? segments : null;
 }
 
 /** A stream over `[start, end]` of an open file. Destroying it closes the file. */
@@ -129,15 +82,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
 
-  const cookie = req.cookies[COOKIE_NAME];
-  const session = cookie ? unseal(cookie) : null;
+  const session = sessionOf(req);
   if (!session) {
     res.status(401).send("Not connected.");
     return;
   }
 
-  const segments = segmentsOf(req.url ?? "");
-  if (!segments) {
+  // A file is always inside a share, so the path has at least two parts.
+  const segments = segmentsAfter(req.url ?? "", ROUTE_PREFIX);
+  if (!segments || segments.length < 2) {
     res.status(404).send("Not found.");
     return;
   }

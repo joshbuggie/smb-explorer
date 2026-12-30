@@ -27,6 +27,24 @@ export function fileHref(segments: Segments, download = false): string {
 }
 
 /**
+ * The small preview stored inside a photo. `version` changes when the file
+ * does, so the browser can keep the answer for as long as it likes.
+ */
+export function thumbHref(segments: Segments, version: string): string {
+  return `/api/thumb/${encodeSegments(segments)}?v=${encodeURIComponent(version)}`;
+}
+
+export function searchHref(segments: Segments, query: string): string {
+  const params = new URLSearchParams({ q: query, path: encodeSegments(segments) });
+  return `/api/search?${params}`;
+}
+
+/** A folder page opened straight onto one of its photos or videos. */
+export function viewHref(folder: Segments, name: string): string {
+  return `${browseHref(folder)}?view=${encodeURIComponent(name)}`;
+}
+
+/**
  * Decodes the percent-encoded segments of a URL path. Returns `null` when a
  * segment is malformed or would escape its directory.
  */

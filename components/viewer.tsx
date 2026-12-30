@@ -1,21 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, FileWarning, LoaderCircle, Music, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FileWarning, ListVideo, LoaderCircle, X } from "lucide-react";
 import { formatBytes } from "@/lib/format";
 import { extensionOf, mediaKind } from "@/lib/media";
 import { fileHref } from "@/lib/paths";
+import { usePref } from "@/lib/prefs";
 import type { Entry } from "@/lib/smb";
+import { usePlayer } from "./player";
+import { ZoomableImage } from "./zoomable-image";
 
 type Props = {
   segments: string[];
+  /** The folder's photos and videos, in the order shown. */
   items: Entry[];
   index: number;
   onClose: () => void;
   onStep: (delta: number) => void;
 };
 
-const SWIPE_DISTANCE = 60;
+const AUTO_NEXT_KEY = "smbx.autonext";
+
 /** How long a video may sit on its metadata without showing a first frame. */
 const STALL_DELAY = 6000;
 const WATCHED_EVENTS = ["loadedmetadata", "durationchange", "play", "pause", "loadeddata", "canplay", "error"];
@@ -26,8 +31,13 @@ export function Viewer({ segments, items, index, onClose, onStep }: Props) {
   const hasPrevious = index > 0;
   const hasNext = index < items.length - 1;
   const dialog = useRef<HTMLDivElement>(null);
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
-  const isImage = mediaKind(item.name) === "image";
+  const isVideo = mediaKind(item.name) === "video";
+  const player = usePlayer();
+
+  // After a video ends, the next video in the folder can start by itself.
+  const [autoNextPref, setAutoNextPref] = usePref(AUTO_NEXT_KEY, "off");
+  const autoNext = autoNextPref === "on";
+  const nextVideo = items.findIndex((entry, i) => i > index && mediaKind(entry.name) === "video");
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -57,6 +67,20 @@ export function Viewer({ segments, items, index, onClose, onStep }: Props) {
     };
   }, []);
 
+  // Fetch the photo that comes next, so flipping to it is immediate. Only one
+  // ahead: these are full-size originals.
+  const upcoming = items[index + 1];
+  const upcomingSrc =
+    upcoming && mediaKind(upcoming.name) === "image" ? fileHref([...segments, upcoming.name]) : null;
+  useEffect(() => {
+    if (!upcomingSrc) return;
+    const preload = new window.Image();
+    preload.src = upcomingSrc;
+  }, [upcomingSrc]);
+
+  const circleButton =
+    "flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-white/15";
+
   return (
     <div
       ref={dialog}
@@ -67,12 +91,7 @@ export function Viewer({ segments, items, index, onClose, onStep }: Props) {
       className="fixed inset-0 z-50 flex flex-col bg-black text-white outline-none"
     >
       <div className="flex shrink-0 items-center gap-1 px-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 pl-[max(0.375rem,env(safe-area-inset-left))] pr-[max(0.375rem,env(safe-area-inset-right))]">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-white/15"
-        >
+        <button type="button" onClick={onClose} aria-label="Close" className={circleButton}>
           <X className="size-5" aria-hidden />
         </button>
         <div className="min-w-0 flex-1">
@@ -81,37 +100,42 @@ export function Viewer({ segments, items, index, onClose, onStep }: Props) {
             {index + 1} of {items.length} · {formatBytes(item.size)}
           </p>
         </div>
+        {isVideo && nextVideo >= 0 ? (
+          <button
+            type="button"
+            onClick={() => setAutoNextPref(autoNext ? "off" : "on")}
+            aria-pressed={autoNext}
+            aria-label="Play the next video automatically"
+            title="Play the next video automatically"
+            className={`${circleButton} ${autoNext ? "bg-white/20 text-white" : "text-white/50"}`}
+          >
+            <ListVideo className="size-5" aria-hidden />
+          </button>
+        ) : null}
         <a
           href={fileHref(path, true)}
           download={item.name}
           aria-label={`Download ${item.name}`}
-          className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-white/15"
+          className={circleButton}
         >
           <Download className="size-5" aria-hidden />
         </a>
       </div>
 
-      <div
-        className="relative flex min-h-0 flex-1 items-center justify-center pb-[env(safe-area-inset-bottom)]"
-        onPointerDown={(e) => {
-          swipeStart.current =
-            isImage && e.pointerType === "touch" ? { x: e.clientX, y: e.clientY } : null;
-        }}
-        onPointerUp={(e) => {
-          const start = swipeStart.current;
-          swipeStart.current = null;
-          if (!start) return;
-          const dx = e.clientX - start.x;
-          const dy = e.clientY - start.y;
-          if (Math.abs(dx) > SWIPE_DISTANCE && Math.abs(dx) > Math.abs(dy) * 1.5) {
-            onStep(dx < 0 ? 1 : -1);
-          }
-        }}
-        onPointerCancel={() => {
-          swipeStart.current = null;
-        }}
-      >
-        <Stage key={item.name} name={item.name} src={fileHref(path)} downloadHref={fileHref(path, true)} />
+      <div className="relative flex min-h-0 flex-1 items-center justify-center pb-[env(safe-area-inset-bottom)]">
+        {/* Videos share one player element: a phone lets the element that was
+            started by a tap go on to the next video without another tap. */}
+        <Stage
+          key={isVideo ? "video" : item.name}
+          name={item.name}
+          src={fileHref(path)}
+          downloadHref={fileHref(path, true)}
+          onStep={onStep}
+          onPlay={player.pause}
+          onEnded={() => {
+            if (autoNext && nextVideo >= 0) onStep(nextVideo - index);
+          }}
+        />
 
         {hasPrevious ? (
           <button
@@ -138,10 +162,34 @@ export function Viewer({ segments, items, index, onClose, onStep }: Props) {
   );
 }
 
-function Stage({ name, src, downloadHref }: { name: string; src: string; downloadHref: string }) {
-  const kind = mediaKind(name);
+function Stage({
+  name,
+  src,
+  downloadHref,
+  onStep,
+  onPlay,
+  onEnded,
+}: {
+  name: string;
+  src: string;
+  downloadHref: string;
+  onStep: (delta: number) => void;
+  onPlay: () => void;
+  onEnded: () => void;
+}) {
+  const isVideo = mediaKind(name) === "video";
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [stuck, setStuck] = useState(false);
+
+  // The same Stage shows one video after another; each starts with a clean slate.
+  const [shown, setShown] = useState(src);
+  if (shown !== src) {
+    setShown(src);
+    setLoaded(false);
+    setFailed(false);
+    setStuck(false);
+  }
 
   // When the page is opened straight onto a file, the browser can finish (or
   // give up on) loading it before React attaches its event handlers, so the
@@ -151,25 +199,23 @@ function Stage({ name, src, downloadHref }: { name: string; src: string; downloa
     if (img.naturalWidth > 0) setLoaded(true);
     else setFailed(true);
   }, []);
-  const checkPlayer = useCallback((player: HTMLMediaElement | null) => {
-    if (player?.error) setFailed(true);
-  }, []);
 
   // A browser that cannot decode a video does not always report an error:
   // Safari reads the file's size and length, then waits forever on a black
   // frame. So a video that has its metadata, was asked to play (or has nothing
   // to play at all), and still shows no first frame gets a notice. The player
   // stays in place, and the notice goes away if the video does start.
-  const [stuck, setStuck] = useState(false);
-  const watchVideo = useCallback((video: HTMLVideoElement | null) => {
-    if (!video) return;
-    if (video.error) {
+  const video = useRef<HTMLVideoElement | null>(null);
+  const watchVideo = useCallback((element: HTMLVideoElement | null) => {
+    video.current = element;
+    if (!element) return;
+    if (element.error) {
       setFailed(true);
       return;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
     let started = false;
-    const hasFrame = () => video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+    const hasFrame = () => element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
     const settle = () => {
       clearTimeout(timer);
       timer = undefined;
@@ -184,25 +230,39 @@ function Stage({ name, src, downloadHref }: { name: string; src: string; downloa
         return;
       }
       const waiting =
-        video.readyState === HTMLMediaElement.HAVE_METADATA &&
-        !video.error &&
-        (!video.paused || video.duration === 0);
+        element.readyState === HTMLMediaElement.HAVE_METADATA &&
+        !element.error &&
+        (!element.paused || element.duration === 0);
       if (!waiting) {
         settle();
         return;
       }
       timer ??= setTimeout(() => {
         timer = undefined;
-        if (!hasFrame() && !video.error) setStuck(true);
+        if (!hasFrame() && !element.error) setStuck(true);
       }, STALL_DELAY);
     };
-    for (const event of WATCHED_EVENTS) video.addEventListener(event, check);
+    // A new file in the same player: watch for its first frame afresh.
+    const restart = () => {
+      started = false;
+      settle();
+    };
+    for (const event of WATCHED_EVENTS) element.addEventListener(event, check);
+    element.addEventListener("emptied", restart);
     check();
     return () => {
+      video.current = null;
       clearTimeout(timer);
-      for (const event of WATCHED_EVENTS) video.removeEventListener(event, check);
+      for (const event of WATCHED_EVENTS) element.removeEventListener(event, check);
+      element.removeEventListener("emptied", restart);
     };
   }, []);
+
+  // Start each video that arrives in the player. Refused when no tap led
+  // here (a link opened straight onto a video); the controls then wait.
+  useEffect(() => {
+    if (isVideo) video.current?.play().catch(() => {});
+  }, [isVideo, src]);
 
   if (failed) {
     const extension = extensionOf(name).toUpperCase();
@@ -226,7 +286,7 @@ function Stage({ name, src, downloadHref }: { name: string; src: string; downloa
     );
   }
 
-  if (kind === "video") {
+  if (isVideo) {
     return (
       <>
         <video
@@ -237,6 +297,8 @@ function Stage({ name, src, downloadHref }: { name: string; src: string; downloa
           playsInline
           preload="metadata"
           onError={() => setFailed(true)}
+          onPlay={onPlay}
+          onEnded={onEnded}
           className="max-h-full max-w-full outline-none"
         />
         {stuck ? (
@@ -266,32 +328,19 @@ function Stage({ name, src, downloadHref }: { name: string; src: string; downloa
     );
   }
 
-  if (kind === "audio") {
-    return (
-      <div className="flex w-full max-w-md flex-col items-center gap-6 px-6">
-        <span className="flex size-24 items-center justify-center rounded-3xl bg-white/10">
-          <Music className="size-10 text-white/70" aria-hidden />
-        </span>
-        <audio ref={checkPlayer} src={src} controls autoPlay onError={() => setFailed(true)} className="w-full" />
-      </div>
-    );
-  }
-
   return (
     <>
       {!loaded ? (
         <LoaderCircle className="absolute size-8 animate-spin text-white/50" aria-label="Loading" />
       ) : null}
-      {/* A plain <img>: next/image would resize and re-encode the original. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        ref={checkImage}
+      <ZoomableImage
         src={src}
         alt={name}
-        draggable={false}
+        visible={loaded}
+        check={checkImage}
+        onStep={onStep}
         onLoad={() => setLoaded(true)}
         onError={() => setFailed(true)}
-        className={`max-h-full max-w-full touch-pan-y object-contain transition-opacity duration-150 select-none ${loaded ? "opacity-100" : "opacity-0"}`}
       />
     </>
   );

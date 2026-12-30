@@ -68,6 +68,8 @@ const AUTH_STATUSES = new Set([
 ]);
 
 const ATTRIBUTE_HIDDEN = 0x2;
+/** Set on symbolic links and junctions, which can point back up the tree. */
+const ATTRIBUTE_REPARSE_POINT = 0x400;
 
 /** `connecting` says whether the error came from opening the connection or from using it. */
 function toFailure(err: unknown, connecting: boolean): SmbFailure {
@@ -251,22 +253,33 @@ export async function listDirectory(
   credentials: Credentials,
   segments: Segments,
 ): Promise<Entry[]> {
+  return (await listDirectoryWithLinks(credentials, segments)).map((listed) => listed.entry);
+}
+
+/** Like `listDirectory`, and also says which entries are links to somewhere else. */
+export async function listDirectoryWithLinks(
+  credentials: Credentials,
+  segments: Segments,
+): Promise<{ entry: Entry; link: boolean }[]> {
   const path = smbPath(segments);
   return withClient(credentials, async (client) => {
     const dirents = await client.readdir(path, { withFileTypes: true });
-    const entries: Entry[] = [];
+    const listed: { entry: Entry; link: boolean }[] = [];
     for (const dirent of dirents) {
       if (dirent.name.startsWith(".")) continue;
       if (dirent.attributes & ATTRIBUTE_HIDDEN) continue;
       const dir = dirent.isDirectory();
-      entries.push({
-        name: dirent.name,
-        dir,
-        size: dir ? 0 : dirent.size,
-        mtime: dirent.mtime.getTime(),
+      listed.push({
+        entry: {
+          name: dirent.name,
+          dir,
+          size: dir ? 0 : dirent.size,
+          mtime: dirent.mtime.getTime(),
+        },
+        link: (dirent.attributes & ATTRIBUTE_REPARSE_POINT) !== 0,
       });
     }
-    return entries;
+    return listed;
   });
 }
 

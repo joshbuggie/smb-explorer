@@ -1,0 +1,51 @@
+name: CI
+
+# Runs the release checks (the same steps as `npm run test:release`) on every
+# push to main, every pull request, and every version tag.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Actions are pinned to the commit of a release, like every other dependency.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - run: npm run build
+      - name: Start the Samba test share
+        run: |
+          npm run test:share
+          for attempt in $(seq 1 30); do
+            if (exec 3<>/dev/tcp/127.0.0.1/4450) 2>/dev/null; then exit 0; fi
+            sleep 1
+          done
+          echo "The test share did not start."
+          exit 1
+      - name: Integration tests
+        run: npm run test:integration
+      - name: Test share log
+        if: failure()
+        run: docker logs smbx-test-samba || true
