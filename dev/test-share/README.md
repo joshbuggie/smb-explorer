@@ -32,8 +32,8 @@ a secret.
 | Folder          | For trying                                                                  |
 | --------------- | --------------------------------------------------------------------------- |
 | `Photos`        | Plain images, and a folder whose names have spaces, accents, `#` and `%`    |
-| `Photos/Camera` | Photos with an embedded preview (one taken sideways), and one without       |
-| `Videos`        | MP4, WebM and MKV clips, plus a file that only claims to be a video         |
+| `Photos/Camera` | Photos with an embedded preview and without, one of each taken sideways     |
+| `Videos`        | MP4, WebM and MKV clips, one recorded upright on a phone, one a second long, plus a file that only claims to be a video |
 | `Music/Album`   | Numbered tracks to play in order, one of which is not really audio          |
 | `Archive`       | Nested folders to search, including `Locked`, which the account cannot open |
 | `Weird names`   | An HTML page and an SVG with scripts in them, and files that sort naturally |

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { embeddedThumbnail, withOrientation } from "@/lib/exif";
+import { embeddedThumbnail, exifOrientation, withOrientation } from "@/lib/exif";
 
 /** A stand-in for the small JPEG a camera embeds: the right markers around filler. */
 function preview(length = 200): Buffer {
@@ -140,6 +140,39 @@ describe("embeddedThumbnail", () => {
         damaged[at] = value;
         expect(() => embeddedThumbnail(damaged)).not.toThrow();
       }
+    }
+  });
+});
+
+describe("exifOrientation", () => {
+  it("reads the orientation of a photo, with or without a preview", () => {
+    expect(exifOrientation(cameraJpeg({ orientation: 6 }))).toBe(6);
+    expect(exifOrientation(cameraJpeg({ orientation: 8, thumbnail: null }))).toBe(8);
+    expect(exifOrientation(cameraJpeg({ order: "MM", orientation: 3, thumbnail: null }))).toBe(3);
+  });
+
+  it("calls a photo upright when it says nothing, or nothing sensible", () => {
+    expect(exifOrientation(cameraJpeg({ thumbnail: null }))).toBe(1);
+    expect(exifOrientation(cameraJpeg({ orientation: 42, thumbnail: null }))).toBe(1);
+    expect(exifOrientation(Buffer.from([0xff, 0xd8, 0xff, 0xda, 0x00, 0x08, 1, 2, 3, 4, 5, 6]))).toBe(1);
+    expect(exifOrientation(Buffer.alloc(0))).toBe(1);
+  });
+
+  it("reads the header that withOrientation writes", () => {
+    for (const orientation of [2, 3, 4, 5, 6, 7, 8]) {
+      expect(exifOrientation(withOrientation(preview(), orientation))).toBe(orientation);
+    }
+  });
+
+  it("never throws on damaged files", () => {
+    const good = cameraJpeg({ orientation: 6, thumbnail: null });
+    for (let length = 0; length <= good.length; length++) {
+      expect(() => exifOrientation(good.subarray(0, length))).not.toThrow();
+    }
+    for (let at = 0; at < good.length; at++) {
+      const damaged = Buffer.from(good);
+      damaged[at] = 0xff;
+      expect(() => exifOrientation(damaged)).not.toThrow();
     }
   });
 });

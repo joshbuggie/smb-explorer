@@ -20,8 +20,22 @@ const TAG_THUMBNAIL_OFFSET = 0x0201;
 const TAG_THUMBNAIL_LENGTH = 0x0202;
 const TYPE_SHORT = 3;
 
-/** Finds the EXIF preview in the first bytes of a JPEG, or `null` when it has none. */
-export function embeddedThumbnail(head: Buffer): EmbeddedThumbnail | null {
+type Directory = { tags: Map<number, number>; next: number };
+
+type ExifBlock = {
+  /** Offset of the TIFF header, which every offset inside the block counts from. */
+  tiff: number;
+  main: Directory;
+  follow: (from: Directory) => Directory | null;
+  /** Whether `length` bytes at `at` lie within what was read. */
+  inside: (at: number, length: number) => boolean;
+};
+
+/**
+ * Opens the EXIF block: its main directory, and a way to read the one that
+ * follows. `null` when the bytes are not a JPEG with a readable EXIF block.
+ */
+function readExif(head: Buffer): ExifBlock | null {
   const tiff = findExif(head);
   if (tiff === null) return null;
 
@@ -35,7 +49,7 @@ export function embeddedThumbnail(head: Buffer): EmbeddedThumbnail | null {
   if (!inside(tiff, 8) || u16(tiff + 2) !== 42) return null;
 
   /** Reads one directory: its numeric tags, and where the next directory starts. */
-  const readDirectory = (at: number): { tags: Map<number, number>; next: number } | null => {
+  const readDirectory = (at: number): Directory | null => {
     if (!inside(at, 2)) return null;
     const count = u16(at);
     if (!inside(at + 2, count * 12 + 4)) return null;
@@ -49,8 +63,32 @@ export function embeddedThumbnail(head: Buffer): EmbeddedThumbnail | null {
   };
 
   const main = readDirectory(tiff + u32(tiff + 4));
-  if (!main || main.next === 0) return null;
-  const preview = readDirectory(tiff + main.next);
+  if (!main) return null;
+  return {
+    tiff,
+    main,
+    follow: (from) => (from.next === 0 ? null : readDirectory(tiff + from.next)),
+    inside,
+  };
+}
+
+function orientationOf(main: Directory): number {
+  const orientation = main.tags.get(TAG_ORIENTATION) ?? 1;
+  return orientation >= 1 && orientation <= 8 ? orientation : 1;
+}
+
+/** EXIF orientation of a JPEG, 1 to 8, read from its first bytes; 1 (upright) when it records none. */
+export function exifOrientation(head: Buffer): number {
+  const exif = readExif(head);
+  return exif ? orientationOf(exif.main) : 1;
+}
+
+/** Finds the EXIF preview in the first bytes of a JPEG, or `null` when it has none. */
+export function embeddedThumbnail(head: Buffer): EmbeddedThumbnail | null {
+  const exif = readExif(head);
+  if (!exif) return null;
+  const { tiff, main, inside } = exif;
+  const preview = exif.follow(main);
   if (!preview) return null;
 
   const offset = preview.tags.get(TAG_THUMBNAIL_OFFSET);
@@ -61,11 +99,7 @@ export function embeddedThumbnail(head: Buffer): EmbeddedThumbnail | null {
   // The preview has to be a JPEG itself; some cameras store raw pixels instead.
   if (head[start] !== 0xff || head[start + 1] !== 0xd8) return null;
 
-  const orientation = main.tags.get(TAG_ORIENTATION) ?? 1;
-  return {
-    data: head.subarray(start, start + length),
-    orientation: orientation >= 1 && orientation <= 8 ? orientation : 1,
-  };
+  return { data: head.subarray(start, start + length), orientation: orientationOf(main) };
 }
 
 /** Offset of the TIFF header inside the JPEG's EXIF segment, or `null`. */

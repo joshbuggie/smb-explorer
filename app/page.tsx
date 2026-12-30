@@ -24,8 +24,8 @@ export default function Home() {
         </Suspense>
 
         <p className="mt-6 text-center text-xs leading-relaxed text-muted">
-          Files are streamed from the share exactly as stored. Nothing is transcoded, resized or
-          kept on this server.
+          What you open is streamed from the share exactly as stored, never transcoded or
+          resized. Only the small previews in the list are made and kept on this server.
         </p>
       </div>
     </main>

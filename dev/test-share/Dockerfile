@@ -34,10 +34,13 @@ RUN mkdir -p "/share/Photos/Camera" && cd "/share/Photos/Camera" \
       && exiftool -q -overwrite_original "-ThumbnailImage<=/tmp/preview.jpg" "$f"; \
     done \
  && exiftool -q -overwrite_original -n -Orientation=6 "DSC_0002 portrait.jpg" \
+ && ffmpeg -loglevel error -f lavfi -i testsrc2=size=1500x1000 -frames:v 1 -q:v 2 "DSC_0004 sideways no preview.jpg" \
+ && exiftool -q -overwrite_original -n -Orientation=6 "DSC_0004 sideways no preview.jpg" \
  && rm /tmp/preview.jpg && chown -R media /share/Photos/Camera
 # An album to play through (with one file that is not really audio), a second
-# short video, and a small tree for searching, including a folder the account
-# may not open.
+# short video, a video recorded with the phone held upright (stored sideways
+# with a note to turn it, and with its index at the end of the file), and a
+# small tree for searching, including a folder the account may not open.
 RUN mkdir -p "/share/Music/Album" "/share/Archive/2019/Wedding" "/share/Archive/2020/Notes" "/share/Archive/2021" && cd /share \
  && ffmpeg -loglevel error -f lavfi -i sine=frequency=440:duration=4 -c:a libmp3lame "Music/Album/01 First.mp3" \
  && ffmpeg -loglevel error -f lavfi -i sine=frequency=550:duration=4 -c:a libmp3lame "Music/Album/02 Second.mp3" \
@@ -45,6 +48,9 @@ RUN mkdir -p "/share/Music/Album" "/share/Archive/2019/Wedding" "/share/Archive/
  && ffmpeg -loglevel error -f lavfi -i sine=frequency=660:duration=4 -c:a libmp3lame "Music/Album/10 Tenth.mp3" \
  && ffmpeg -loglevel error -f lavfi -i testsrc=duration=5:size=640x360:rate=30 -f lavfi -i sine=frequency=880:duration=5 -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart "Videos/clip 2 short.mp4" \
  && ffmpeg -loglevel error -f lavfi -i smptebars=duration=3:size=640x360:rate=30 -c:v libx264 -pix_fmt yuv420p -movflags +faststart "Archive/2019/Wedding/wedding video.mp4" \
+ && ffmpeg -loglevel error -f lavfi -i testsrc2=duration=4:size=640x360:rate=30 -c:v libx264 -pix_fmt yuv420p /tmp/upright.mp4 \
+ && ffmpeg -loglevel error -display_rotation 90 -i /tmp/upright.mp4 -c copy "Videos/phone portrait.mp4" && rm /tmp/upright.mp4 \
+ && ffmpeg -loglevel error -f lavfi -i testsrc2=duration=1:size=640x360:rate=30 -c:v libx264 -pix_fmt yuv420p -movflags +faststart "Videos/blink 1s.mp4" \
  && ffmpeg -loglevel error -f lavfi -i testsrc=size=640x480 -frames:v 1 "Archive/2019/Wedding/IMG_0900.jpg" \
  && printf 'guests\n' > "Archive/2020/Notes/wedding guest list.txt" \
  && chown -R media /share/Music /share/Archive /share/Videos \

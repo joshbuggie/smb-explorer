@@ -5,19 +5,22 @@ import { previewSources } from "@/lib/preview";
 import type { Entry } from "@/lib/smb";
 
 /**
- * A small picture of a file: the preview stored inside a photo, or the photo
- * itself when it is small. Until one loads, and when there is none, it shows
- * `children` (the file-type icon).
+ * A small picture of a file: the server's preview of a photo or video, or a
+ * small photo itself. Until one loads, and when there is none, it shows
+ * `children` (the file-type icon). `badge` is drawn over a loaded picture, to
+ * tell a video's frame from a photo.
  */
 export function Thumb({
   folder,
   entry,
   className = "",
+  badge,
   children,
 }: {
   folder: string[];
   entry: Entry;
   className?: string;
+  badge?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const sources = useMemo(() => previewSources(folder, entry), [folder, entry]);
@@ -59,6 +62,7 @@ export function Thumb({
           className={`absolute inset-0 size-full object-cover ${loaded ? "" : "opacity-0"}`}
         />
       ) : null}
+      {loaded ? badge : null}
     </span>
   );
 }

@@ -4,18 +4,21 @@ Browse the folders on an SMB share (a NAS, a Windows or Samba share) from any
 browser, and play the photos, videos and music on it. It works on a desktop, a
 laptop and a phone.
 
-Files are streamed from the share **exactly as stored**. The server never
-transcodes, resizes or re-compresses anything, and keeps no copy.
+What you open is streamed from the share **exactly as stored**: photos,
+videos and music are never transcoded, resized or re-compressed, and no copy
+of them is kept. The only thing the server makes and keeps is the small
+preview pictures in the file list.
 
 ## What it does
 
 - **Browse** shares and folders as a list or a grid, sort by name, date or
   size, and filter by name.
 - **Photos** open in a viewer you can zoom (pinch, double-tap, mouse wheel)
-  and swipe through. Lists show the small preview that cameras and phones
-  store inside each JPEG, so a folder of photos is recognisable at a glance.
+  and swipe through.
 - **Videos** play in the browser with seeking, and can go on to the next
   video in the folder by themselves.
+- **Previews** of photos and videos in the list and grid, so a folder is
+  recognisable at a glance, including videos the browser itself cannot play.
 - **Music** plays in a bar that stays put while you keep browsing, works
   through the folder track by track, and answers the lock-screen and headphone
   controls.
@@ -28,6 +31,11 @@ transcodes, resizes or re-compresses anything, and keeps no copy.
 You need [Node.js](https://nodejs.org) (developed and tested with 26.3, see
 `.nvmrc`) on a machine that can reach the SMB server on TCP port 445, or
 whichever port you give. Phones and laptops only talk to the app.
+
+[ffmpeg](https://ffmpeg.org) is optional but recommended: with it on that
+machine, the app draws previews of videos and of photos that carry none of
+their own. Without it everything else works, and lists show only the previews
+cameras store inside their JPEGs.
 
 ```bash
 npm ci
@@ -45,6 +53,17 @@ from the shares the server lists. Leaving the username empty signs in as
 No share at hand? [`dev/test-share`](dev/test-share) has a Samba container
 with sample media.
 
+### Settings
+
+All are optional environment variables.
+
+| Variable             | What it does                                                        | Default                  |
+| -------------------- | ------------------------------------------------------------------- | ------------------------ |
+| `SESSION_SECRET`     | The secret that sign-ins are encrypted with                         | generated into `.data/`  |
+| `THUMB_CACHE_DIR`    | Where previews are kept                                             | `.data/thumbs`           |
+| `THUMB_CACHE_MAX_MB` | How much room previews may take; the least used go first. 0 keeps none | `500`                 |
+| `FFMPEG_PATH`        | The ffmpeg program to use                                           | `ffmpeg` on the `PATH`   |
+
 ## Before you put it on a network
 
 SMB Explorer is built for a network you trust, such as your home LAN. Read
@@ -60,15 +79,19 @@ SMB Explorer is built for a network you trust, such as your home LAN. Read
   random value to control the key; otherwise one is generated into
   `.data/session-secret`.
 - It only ever reads from the share.
+- Previews of your photos and videos are kept on the machine running the app
+  (a few kilobytes each, in `.data/thumbs`). Anyone who can read that folder
+  can look at them.
 
 ## Limits
 
 - A file plays only if the browser can decode it. HEIC photos, most MKV and
   AVI files and HEVC video depend on the browser and device; the viewer says
   so and offers a download instead.
-- List previews exist for JPEGs that carry an embedded preview (nearly all
-  camera and phone photos) and for images under 1 MB. Other files show an
-  icon: making previews for them would mean resizing on the server.
+- Previews need ffmpeg for videos and for photos without an embedded one,
+  and ffmpeg has to be able to read the format; a file it cannot read shows an
+  icon. The first visit to a folder is slower while its previews are made:
+  each video is partly read from the share once.
 - Search reads folders one after another, because SMB has no search of its
   own. It stops after 5,000 folders, 300 matches or one minute, and says so.
 - Kerberos-only servers are not supported; the account must allow NTLMv2.
@@ -92,10 +115,12 @@ npm run test:release
 The test share has to be running for it. The same steps run on GitHub for
 every push, pull request and version tag (`.github/workflows/ci.yml`).
 
-What the suite covers: address and path handling, range requests, the session
-cookie, finding embedded previews, the folder search, sign-in failures, and
-the file, thumbnail and search endpoints of the built app, including that a
-file arrives byte for byte as it is on the share. What it does not cover:
+The integration tests need ffmpeg as well. What the suite covers: address and
+path handling, range requests, the session cookie, previews (embedded and
+drawn, their cache, and who may see them), the folder search, sign-in
+failures, and the file, thumbnail and search endpoints of the built app,
+including that a file arrives byte for byte as it is on the share. What it
+does not cover:
 anything that needs a real browser, such as touch gestures, playback and the
 layout. Those are checked by hand.
 
@@ -109,9 +134,14 @@ layout. Those are checked by hand.
   positioned SMB reads, so seeking in a video fetches only the bytes needed.
   The endpoints under `pages/api` are Pages Router routes because App Router
   route handlers drop `Content-Length`, which media players rely on.
-- **Previews**: `lib/exif.ts` finds the preview inside a JPEG's EXIF block and
-  `pages/api/thumb` sends those bytes as they are. For a photo taken sideways
-  it puts 36 bytes carrying the orientation in front, and nothing else.
+- **Previews**: `pages/api/thumb` first looks for the preview a camera stored
+  inside a JPEG (`lib/exif.ts`) and sends those bytes as they are. Otherwise
+  `lib/thumbnailer.ts` has ffmpeg draw one: it offers the file to ffmpeg at a
+  one-time address on the loopback interface, which answers range requests
+  from the share, so only the part of a video that is needed gets read.
+  `lib/thumb-cache.ts` keeps the results on disk. Before a preview is sent,
+  cached or not, the share is asked about the file with the requester's own
+  sign-in.
 - **Search**: `lib/search.ts` walks the folders nearest first and
   `pages/api/search.ts` streams matches as lines of JSON.
 - **Session**: `lib/session-cookie.ts` seals the connection details with

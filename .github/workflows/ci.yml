@@ -35,6 +35,9 @@ jobs:
       - name: Unit tests
         run: npm test
       - run: npm run build
+      # The app draws previews with ffmpeg; the integration tests cover that.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Start the Samba test share
         run: |
           npm run test:share

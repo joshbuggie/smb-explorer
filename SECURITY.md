@@ -35,6 +35,23 @@ individual fix:
 - **Files from a share are never run as part of the site.** Media is sent with
   its real type, everything else is sent as a download, and every file
   response carries `nosniff` and a sandboxing Content-Security-Policy.
+- **Previews are kept on the app's machine.** The small pictures in the file
+  list are stored in `.data/thumbs` (or `THUMB_CACHE_DIR`), readable only by
+  the account that runs the app. They are not encrypted: whoever can read
+  that folder can look at them. Set `THUMB_CACHE_MAX_MB=0` to keep none. A
+  preview is only sent after the share has confirmed, for the requester's own
+  sign-in, that they may see the file.
+- **ffmpeg reads files from the share.** When ffmpeg is installed it decodes
+  photos and videos to draw previews, so a file on a share you browse is
+  handed to ffmpeg. Keep ffmpeg up to date, as you would any program that
+  opens files you did not make. The app limits it to media container formats
+  and to this machine's own loopback address, gives it none of the app's
+  environment, and stops it after 30 seconds.
+- **Other accounts on the app's machine.** While a preview is being drawn, the
+  file is reachable at a random one-time address on the loopback interface,
+  and that address is visible in the process list. Another user logged in to
+  the same machine could read that one file during those seconds. Run the app
+  on a machine, or in a container, that you do not share.
 
 Reports about these edges being crossed are very welcome: reading outside the
 share's folders, getting a file to execute in the app's origin, recovering

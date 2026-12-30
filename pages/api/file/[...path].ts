@@ -1,7 +1,7 @@
-import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { failureStatus, segmentsAfter, sessionOf } from "@/lib/api";
+import { fileStream } from "@/lib/file-stream";
 import { mediaType } from "@/lib/media";
 import { parseRange } from "@/lib/range";
 import { openFile, statFile, type FileInfo, type OpenFile } from "@/lib/smb";
@@ -19,9 +19,6 @@ export const config = {
 };
 
 const ROUTE_PREFIX = "/api/file/";
-
-/** Bytes requested from the share per read; the SMB client splits this into pipelined requests. */
-const READ_SIZE = 2 * 1024 * 1024;
 
 function etagOf(info: FileInfo): string {
   return `W/"${info.size.toString(16)}-${info.mtime.getTime().toString(16)}"`;
@@ -45,34 +42,6 @@ function fileHeaders(name: string, info: FileInfo, download: boolean): Record<st
   };
   if (info.mtime.getTime() > 0) headers["Last-Modified"] = info.mtime.toUTCString();
   return headers;
-}
-
-/** A stream over `[start, end]` of an open file. Destroying it closes the file. */
-function fileStream(file: OpenFile, start: number, end: number): Readable {
-  let position = start;
-  return new Readable({
-    highWaterMark: READ_SIZE,
-    read() {
-      if (position > end) {
-        this.push(null);
-        return;
-      }
-      file.read(position, Math.min(READ_SIZE, end - position + 1)).then(
-        (chunk) => {
-          if (chunk.length === 0) {
-            this.destroy(new Error("The file shrank while it was being served."));
-            return;
-          }
-          position += chunk.length;
-          this.push(chunk);
-        },
-        (err) => this.destroy(err),
-      );
-    },
-    destroy(err, done) {
-      file.close().finally(() => done(err));
-    },
-  });
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {

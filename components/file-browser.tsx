@@ -19,6 +19,7 @@ import {
   List,
   LoaderCircle,
   Music,
+  Play,
   Search,
   X,
 } from "lucide-react";
@@ -194,7 +195,12 @@ function RowBody({
   const date = formatDate(entry.mtime, hydrated);
   return (
     <>
-      <Thumb folder={folder} entry={entry} className={`size-9 rounded-lg ${className}`}>
+      <Thumb
+        folder={folder}
+        entry={entry}
+        className={`size-9 rounded-lg ${className}`}
+        badge={kind === "video" ? <VideoBadge small /> : null}
+      >
         <Icon className="size-4.5" aria-hidden />
       </Thumb>
       <span className="min-w-0">
@@ -218,11 +224,31 @@ function RowBody({
   );
 }
 
+/** Marks a picture in the list as a frame of a video, not a photo. */
+function VideoBadge({ small = false }: { small?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`absolute flex items-center justify-center rounded-full bg-black/60 text-white ${
+        small ? "inset-0 m-auto size-4" : "right-1.5 bottom-1.5 size-6"
+      }`}
+    >
+      <Play className={small ? "size-2.5 translate-x-px" : "size-3.5 translate-x-px"} fill="currentColor" />
+    </span>
+  );
+}
+
 function TileBody({ folder, entry, playing }: { folder: string[]; entry: Entry; playing: boolean }) {
-  const { icon: Icon, className } = KIND_STYLE[kindOf(entry)];
+  const kind = kindOf(entry);
+  const { icon: Icon, className } = KIND_STYLE[kind];
   return (
     <>
-      <Thumb folder={folder} entry={entry} className={`aspect-square w-full rounded-md ${className}`}>
+      <Thumb
+        folder={folder}
+        entry={entry}
+        className={`aspect-square w-full rounded-md ${className}`}
+        badge={kind === "video" ? <VideoBadge /> : null}
+      >
         <Icon className="size-7" aria-hidden />
       </Thumb>
       <span className={`mt-1 block truncate px-0.5 text-xs ${playing ? "font-medium text-accent" : ""}`}>
