@@ -15,9 +15,12 @@ COPY package.json package-lock.json .npmrc ./
 RUN npm ci
 
 COPY . .
+# `public` holds files Next serves as they are. The project has none yet, and
+# git does not keep an empty folder, so make sure there is one to copy below.
 # The build cache is of no use at run time, and neither are the tools that
 # made the build.
-RUN npm run build \
+RUN mkdir -p public \
+ && npm run build \
  && rm -rf .next/cache \
  && npm prune --omit=dev
 
