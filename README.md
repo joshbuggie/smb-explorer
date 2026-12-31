@@ -164,9 +164,9 @@ their network. The way in is the tailnet address, over HTTPS.
 5. Remove the auth key from `.env`. It is only used the first time; the
    Tailscale container keeps its sign-in in a volume.
 
-The app's container is tested as this file defines it. The Tailscale half
-follows Tailscale's documentation and has not been run as part of this
-project, so check the address answers before you rely on it.
+This setup has been run on a real tailnet with the Tailscale release pinned
+in the file. It is not part of the automated tests, which cannot join a
+tailnet, so after changing that release check that the address still answers.
 
 #### Either way
 
