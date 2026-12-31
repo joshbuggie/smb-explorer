@@ -16,13 +16,33 @@ SMB Explorer is meant to run on a network you trust, such as at home next to
 the NAS it reads from. Knowing where its edges are matters more than any
 individual fix:
 
-- **It has no sign-in of its own.** Whoever can open the app can ask its host
-  to connect to any SMB server that host can reach, with whatever credentials
-  they type. Do not put it on the open internet as it is; keep it on your LAN,
-  or behind a VPN or a reverse proxy that asks for a login first.
-- **It speaks plain HTTP.** The share password travels from the browser to the
-  app when you connect. Put HTTPS in front of it (a reverse proxy does this)
-  whenever the traffic leaves a network you control.
+- **Its own sign-in is off until you set it.** Without `APP_USERNAME` and
+  `APP_PASSWORD`, whoever can open the app can ask its host to connect to any
+  SMB server that host can reach, with whatever credentials they type, and
+  can browse shares that allow guests. Do not put it on the open internet
+  like that; set both, or keep it behind a VPN or a reverse proxy that asks
+  for a login first.
+- **What the app's sign-in does.** With both set, nothing reaches a share
+  without it: the pages, the file, preview and search endpoints, and the step
+  that connects to a server are all closed. There is one account, shared by
+  everyone you give it to. A browser stays signed in for 30 days through a
+  sealed, HTTP-only cookie; the date is checked by the app, and changing the
+  username, the password or `SESSION_SECRET` signs everyone out. There is no
+  way to sign out one browser from the server other than those.
+- **Guessing is slowed, not made impossible.** After five wrong attempts a
+  visitor waits 30 seconds, doubling with each further one up to 15 minutes,
+  and more than 30 wrong attempts within five minutes from all visitors
+  together pause sign-in for everyone until the rate drops. That second limit
+  means someone on your network can keep you from signing in while they keep
+  guessing; it does not let them in. The counts are kept in memory and start
+  again when the app restarts. Use a long password.
+- **The password is in the app's environment, as you typed it.** Whoever can
+  read the environment of the app's process, or the file you start it from,
+  can read it. Do not reuse a password that matters elsewhere.
+- **It speaks plain HTTP.** The app's password travels from the browser to the
+  app when you sign in, and the share's when you connect. Anyone who can watch
+  that traffic can read both. Put HTTPS in front of it (a reverse proxy does
+  this) whenever the traffic leaves a network you control.
 - **Credentials live in the browser, encrypted.** After connecting, the server
   address, username and password are sealed with AES-256-GCM into an HTTP-only
   cookie that lasts seven days. The key is `SESSION_SECRET` if you set it;
@@ -55,5 +75,6 @@ individual fix:
 
 Reports about these edges being crossed are very welcome: reading outside the
 share's folders, getting a file to execute in the app's origin, recovering
-credentials without the key, or reaching the file, thumbnail or search
-endpoints without a session.
+credentials without the key, reaching the file, thumbnail or search endpoints
+without a session, or getting anything from a share past the app's sign-in
+when it is switched on.

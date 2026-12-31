@@ -11,3 +11,12 @@ export const SHARE: Credentials = {
   username: "media",
   password: "testpass123",
 };
+
+/**
+ * The account the tests give to a copy of the app they start with its own
+ * sign-in switched on. It exists only for the length of a test run.
+ */
+export const APP_ACCOUNT = {
+  username: "viewer",
+  password: "only-for-the-test-run-7341",
+};

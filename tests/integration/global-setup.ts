@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TestProject } from "vitest/node";
-import { SHARE } from "./fixture";
+import { APP_ACCOUNT, SHARE } from "./fixture";
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -18,6 +18,10 @@ declare module "vitest" {
     thumbCacheDir: string;
     /** A second copy of the app, on a machine that (as far as it can tell) has no ffmpeg. */
     baseUrlWithoutFfmpeg: string;
+    /** A copy of the app that asks for the account in `APP_ACCOUNT` before anything else. */
+    baseUrlWithSignIn: string;
+    /** A copy whose sign-in was given a password but no username. */
+    baseUrlHalfSetUp: string;
   }
 }
 
@@ -108,20 +112,29 @@ export async function setup(project: TestProject): Promise<void> {
   // A fresh folder each run, so "made" and "served from the cache" can be told apart.
   const thumbCacheDir = temporaryFolder();
   try {
-    const baseUrl = await startApp({
-      SESSION_SECRET: sessionSecret,
-      THUMB_CACHE_DIR: thumbCacheDir,
-      THUMB_CACHE_MAX_MB: "50",
-    });
-    const baseUrlWithoutFfmpeg = await startApp({
-      SESSION_SECRET: sessionSecret,
-      THUMB_CACHE_DIR: temporaryFolder(),
-      FFMPEG_PATH: path.join(thumbCacheDir, "there-is-no-ffmpeg-here"),
-    });
+    // The copies must not pick up a sign-in from whoever runs the tests.
+    const plain = { SESSION_SECRET: sessionSecret, APP_USERNAME: "", APP_PASSWORD: "" };
+    const [baseUrl, baseUrlWithoutFfmpeg, baseUrlWithSignIn, baseUrlHalfSetUp] = await Promise.all([
+      startApp({ ...plain, THUMB_CACHE_DIR: thumbCacheDir, THUMB_CACHE_MAX_MB: "50" }),
+      startApp({
+        ...plain,
+        THUMB_CACHE_DIR: temporaryFolder(),
+        FFMPEG_PATH: path.join(thumbCacheDir, "there-is-no-ffmpeg-here"),
+      }),
+      startApp({
+        ...plain,
+        THUMB_CACHE_DIR: temporaryFolder(),
+        APP_USERNAME: APP_ACCOUNT.username,
+        APP_PASSWORD: APP_ACCOUNT.password,
+      }),
+      startApp({ ...plain, THUMB_CACHE_DIR: temporaryFolder(), APP_PASSWORD: APP_ACCOUNT.password }),
+    ]);
     project.provide("baseUrl", baseUrl);
     project.provide("sessionSecret", sessionSecret);
     project.provide("thumbCacheDir", thumbCacheDir);
     project.provide("baseUrlWithoutFfmpeg", baseUrlWithoutFfmpeg);
+    project.provide("baseUrlWithSignIn", baseUrlWithSignIn);
+    project.provide("baseUrlHalfSetUp", baseUrlHalfSetUp);
   } catch (err) {
     await teardown();
     throw err;

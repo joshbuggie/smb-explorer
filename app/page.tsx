@@ -1,8 +1,10 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { HardDrive } from "lucide-react";
-import { getSession } from "@/lib/session";
+import { getAppLogin, getSession, hasAppAccess } from "@/lib/session";
+import { signOut } from "./actions";
 import { ConnectForm } from "./connect-form";
+import { SignInForm } from "./sign-in-form";
 
 export default function Home() {
   return (
@@ -18,8 +20,11 @@ export default function Home() {
           </div>
         </div>
 
-        {/* The form is the fallback too, so it is on screen before the session check finishes. */}
-        <Suspense fallback={<ConnectForm />}>
+        {/* Which form to show is only known once the request is looked at, so the
+            placeholder is neither: an empty card of about the right size. */}
+        <Suspense
+          fallback={<div aria-hidden className="h-80 rounded-2xl border border-line bg-surface/60" />}
+        >
           <ConnectOrContinue />
         </Suspense>
 
@@ -33,6 +38,22 @@ export default function Home() {
 }
 
 async function ConnectOrContinue() {
+  const login = await getAppLogin();
+  if (login !== "off" && !(await hasAppAccess())) {
+    return <SignInForm setUp={login === "on"} />;
+  }
   if (await getSession()) redirect("/browse");
-  return <ConnectForm />;
+  return (
+    <>
+      <ConnectForm />
+      {login === "on" ? (
+        <form action={signOut} className="mt-4 text-center text-sm text-muted">
+          Signed in to SMB Explorer.{" "}
+          <button type="submit" className="font-medium text-text underline underline-offset-2 hover:text-accent">
+            Sign out
+          </button>
+        </form>
+      ) : null}
+    </>
+  );
 }

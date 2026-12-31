@@ -25,6 +25,8 @@ preview pictures in the file list.
 - **Search** looks through all the folders below the one you are in and shows
   matches as it finds them.
 - Anything the browser cannot open is offered as a download.
+- **A sign-in of its own**, if you give it one, so that nobody on your network
+  can use the app without the app's username and password.
 
 ## Run it
 
@@ -59,21 +61,35 @@ All are optional environment variables.
 
 | Variable             | What it does                                                        | Default                  |
 | -------------------- | ------------------------------------------------------------------- | ------------------------ |
+| `APP_USERNAME`       | With `APP_PASSWORD`, switches on the app's own sign-in              | none: no sign-in         |
+| `APP_PASSWORD`       | The password for it; pick a long one                                | none: no sign-in         |
 | `SESSION_SECRET`     | The secret that sign-ins are encrypted with                         | generated into `.data/`  |
 | `THUMB_CACHE_DIR`    | Where previews are kept                                             | `.data/thumbs`           |
 | `THUMB_CACHE_MAX_MB` | How much room previews may take; the least used go first. 0 keeps none | `500`                 |
 | `FFMPEG_PATH`        | The ffmpeg program to use                                           | `ffmpeg` on the `PATH`   |
+
+To ask for a username and password before anything else, start it with both
+set:
+
+```bash
+APP_USERNAME=you APP_PASSWORD='a long passphrase' npm start
+```
+
+A browser that signs in stays signed in for 30 days. Changing either value
+signs everyone out. If only one of the two is set, the app lets nobody in and
+says so.
 
 ## Before you put it on a network
 
 SMB Explorer is built for a network you trust, such as your home LAN. Read
 [SECURITY.md](SECURITY.md) before exposing it any further. In short:
 
-- It has **no sign-in of its own**. Anyone who can open it can make its host
-  connect to SMB servers that host can reach. Keep it on your LAN, or behind a
-  VPN or a reverse proxy that asks for a login.
+- Out of the box it has **no sign-in of its own**. Anyone who can open it can
+  make its host connect to SMB servers that host can reach, and browse any
+  share that allows guests. Set `APP_USERNAME` and `APP_PASSWORD` to close
+  that, or keep it behind a VPN or a reverse proxy that asks for a login.
 - It speaks **plain HTTP**. Put HTTPS in front of it if traffic leaves your
-  network: you type the share password into it.
+  network: you type the app's password and the share's password into it.
 - After you connect, the server address and credentials are kept in an
   encrypted, HTTP-only cookie for seven days. Set `SESSION_SECRET` to a long
   random value to control the key; otherwise one is generated into
@@ -116,11 +132,12 @@ The test share has to be running for it. The same steps run on GitHub for
 every push, pull request and version tag (`.github/workflows/ci.yml`).
 
 The integration tests need ffmpeg as well. What the suite covers: address and
-path handling, range requests, the session cookie, previews (embedded and
-drawn, their cache, and who may see them), the folder search, sign-in
-failures, and the file, thumbnail and search endpoints of the built app,
-including that a file arrives byte for byte as it is on the share. What it
-does not cover:
+path handling, range requests, the session cookie, the app's own sign-in
+(what is closed without it, wrong passwords, the limit on attempts), previews
+(embedded and drawn, their cache, and who may see them), the folder search,
+sign-in failures, and the file, thumbnail and search endpoints of the built
+app, including that a file arrives byte for byte as it is on the share. What
+it does not cover:
 anything that needs a real browser, such as touch gestures, playback and the
 layout. Those are checked by hand.
 
@@ -146,6 +163,11 @@ layout. Those are checked by hand.
   `pages/api/search.ts` streams matches as lines of JSON.
 - **Session**: `lib/session-cookie.ts` seals the connection details with
   AES-256-GCM.
+- **App sign-in**: `lib/app-login.ts` checks the account and issues a sealed
+  cookie; `pages/api/login.ts` takes the attempt and `lib/throttle.ts` slows
+  down guessing. The check sits in the two functions every page and endpoint
+  reads the session through, and in the step that connects to a share, so
+  nothing reaches a share without it.
 - **Interface**: `app/browse/[[...path]]` renders a folder on the server;
   `components/` holds the file list, the viewer and the audio player. The
   open file is kept in the URL (`?view=`), so Back closes it and a link to a

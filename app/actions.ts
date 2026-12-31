@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { browseHref, describeAddressProblem, parseShareAddress } from "@/lib/paths";
-import { clearSession, saveSession, type Credentials } from "@/lib/session";
+import { clearAppAccess, clearSession, hasAppAccess, saveSession, type Credentials } from "@/lib/session";
 import { listDirectory, SmbFailure, testConnection, type UnreachableReason } from "@/lib/smb";
 
 export type ConnectState = {
@@ -24,6 +24,13 @@ export async function connect(
   const password = field(formData, "password");
   const domain = field(formData, "domain").trim();
   const values = { address, username, domain };
+
+  // This is the step that makes the app's machine contact a server of the
+  // visitor's choosing, so it is closed to anyone who has not signed in to
+  // the app (when it has a sign-in), before anything is looked up or dialled.
+  if (!(await hasAppAccess())) {
+    return { error: "Sign in to SMB Explorer first. Reload the page to do that.", values };
+  }
 
   const parsed = parseShareAddress(address);
   if (!parsed) {
@@ -73,5 +80,11 @@ export async function connect(
 
 export async function disconnect(): Promise<void> {
   await clearSession();
+  redirect("/");
+}
+
+/** Signs this browser out of the app itself, which also forgets the share it was connected to. */
+export async function signOut(): Promise<void> {
+  await clearAppAccess();
   redirect("/");
 }

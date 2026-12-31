@@ -1,11 +1,18 @@
 import type { NextApiRequest } from "next";
+import { APP_COOKIE_NAME, appAccess } from "./app-login";
 import { decodeSegments } from "./paths";
 import { COOKIE_NAME, unseal, type Credentials } from "./session-cookie";
 import { SmbFailure } from "./smb";
 
 /** Helpers shared by the Pages Router endpoints under `pages/api`. */
 
+/**
+ * The share sign-in a request carries, or `null`. A request that has not
+ * passed the app's own sign-in (when the app has one) carries none, so every
+ * endpoint that reads a share is closed to it.
+ */
 export function sessionOf(req: NextApiRequest): Credentials | null {
+  if (!appAccess(req.cookies[APP_COOKIE_NAME])) return null;
   const cookie = req.cookies[COOKIE_NAME];
   return cookie ? unseal(cookie) : null;
 }
