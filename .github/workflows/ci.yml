@@ -1,7 +1,8 @@
 name: CI
 
 # Runs the release checks (the same steps as `npm run test:release`) on every
-# push to main, every pull request, and every version tag.
+# push to main, every pull request, and every version tag, and builds the
+# container image to check that it starts.
 on:
   push:
     branches: [main]
@@ -52,3 +53,23 @@ jobs:
       - name: Test share log
         if: failure()
         run: docker logs smbx-test-samba || true
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the container image
+        run: docker build -t smb-explorer .
+      - name: Start it and wait for an answer
+        run: |
+          docker run -d --name smb-explorer -p 127.0.0.1:3000:3000 smb-explorer
+          for attempt in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:3000/; then exit 0; fi
+            sleep 1
+          done
+          echo "The container did not answer."
+          docker logs smb-explorer
+          exit 1

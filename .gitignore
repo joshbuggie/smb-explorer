@@ -32,6 +32,10 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+# your own additions to compose.yaml
+compose.override.yaml
 
 # vercel
 .vercel

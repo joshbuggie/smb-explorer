@@ -1,0 +1,82 @@
+# SMB Explorer on a Docker host, reachable only through your Tailscale tailnet.
+# The regular setup, without Tailscale, is compose.yaml. See "Run it in
+# Docker" in the README for the steps.
+#
+#   docker compose -f compose.tailscale.yaml up -d --build
+#
+# Two containers share one network address:
+#
+#   tailscale  joins your tailnet and serves https://<name>.<tailnet>.ts.net,
+#              passing each request on to the app
+#   app        SMB Explorer, listening on 127.0.0.1 only
+#
+# No port is published, the pair sits on a network of its own, and the app
+# listens only on loopback. So nothing else on the Docker host can open the
+# app: not other containers, not the host, not the LAN. The one way in is the
+# tailnet address.
+#
+# What this does not protect against: anything that can use the Docker socket,
+# or root on the host, can read every volume and every container's settings.
+
+# The same name as compose.yaml, so that both setups use the same data volume.
+name: smb-explorer
+
+services:
+  tailscale:
+    # Pinned by release and digest. The `stable` tag pointed here when this
+    # file was written.
+    image: tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
+    # The name the machine gets in your tailnet, and so in its address.
+    hostname: ${TS_HOSTNAME:-smb-explorer}
+    environment:
+      # Only needed the first time: with TS_AUTH_ONCE the sign-in is kept in
+      # the state volume, and the key can be removed from .env afterwards.
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_AUTH_ONCE: "true"
+      TS_HOSTNAME: ${TS_HOSTNAME:-smb-explorer}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      # Mounted as a folder, which is what Tailscale asks for.
+      - ./docker/tailscale:/config:ro
+    networks:
+      - smbx
+    restart: unless-stopped
+
+  app:
+    build: .
+    image: smb-explorer
+    # Shares the Tailscale container's network: same address, same loopback.
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
+    # Loopback only. The Tailscale container reaches it; nothing else can.
+    command: ["-H", "127.0.0.1"]
+    environment:
+      # The app's own sign-in. Leave both empty to go without it.
+      APP_USERNAME: ${APP_USERNAME:-}
+      APP_PASSWORD: ${APP_PASSWORD:-}
+    volumes:
+      # The session key and the previews. Mounted into this container only.
+      - smbx-data:/app/.data
+    # Everything outside the volume is read-only or gone on restart.
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=1000,gid=1000,mode=0700
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+
+networks:
+  # Joined by the Tailscale container alone. It is how the app reaches the SMB
+  # server and how Tailscale reaches the internet.
+  smbx:
+
+volumes:
+  smbx-data:
+  tailscale-state:

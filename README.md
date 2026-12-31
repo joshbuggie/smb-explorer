@@ -79,6 +79,109 @@ A browser that signs in stays signed in for 30 days. Changing either value
 signs everyone out. If only one of the two is set, the app lets nobody in and
 says so.
 
+### Run it in Docker
+
+The repository has a `Dockerfile` for the app (with ffmpeg, running as a user
+without privileges) and two ways to run it:
+
+| File                     | What you get                                                          |
+| ------------------------ | --------------------------------------------------------------------- |
+| `compose.yaml`           | The regular setup: the app on the Docker host, for you to pass on      |
+| `compose.tailscale.yaml` | The app at an HTTPS address inside your Tailscale tailnet, nowhere else |
+
+In both, the session key and the previews live in a volume that only the
+app's container mounts, and the rest of its filesystem is read-only. Settings
+go in a file named `.env` next to the compose files:
+
+```bash
+cp .env.example .env && chmod 600 .env
+```
+
+#### The regular setup
+
+```bash
+docker compose up -d --build
+```
+
+That gives you the app at `http://127.0.0.1:3000` on the Docker host, and
+nowhere else on your network. How other devices reach it is your choice.
+Common ones are a reverse proxy with HTTPS on the host, or a VPN that the host
+and your devices share. To put it straight on the network over plain HTTP
+instead, set `PUBLISH_ADDRESS` to `0.0.0.0`. Whichever you pick, read the
+next section first.
+
+| Variable          | What it does                                   | Default     |
+| ----------------- | ---------------------------------------------- | ----------- |
+| `PUBLISH_ADDRESS` | The address on the Docker host it is opened at | `127.0.0.1` |
+| `PUBLISH_PORT`    | The port on the Docker host                    | `3000`      |
+| `APP_USERNAME`    | With `APP_PASSWORD`, the app's own sign-in     | none        |
+| `APP_PASSWORD`    | The password for it                            | none        |
+
+**Other containers on the same host.** A published port can be opened by the
+other containers on that host, even one published to `127.0.0.1` and even
+though the app has a network to itself (checked with Docker 29). The app's
+own sign-in is then what keeps them out. To close it to them altogether,
+publish no port and let one container of your choice, a reverse proxy or a VPN
+client, join the app's network. Put this in a file named
+`compose.override.yaml` next to `compose.yaml` (it needs Docker Compose 2.24
+or later, and git ignores it):
+
+```yaml
+services:
+  app:
+    ports: !reset []
+
+  proxy:
+    image: your-proxy-or-vpn-image
+    networks:
+      - smbx
+```
+
+That container reaches the app at `http://app:3000`. Containers outside the
+network get no answer. Programs running directly on a Linux Docker host can
+still reach a container's address.
+
+#### With Tailscale
+
+This pairs the app with a [Tailscale](https://tailscale.com) container. No
+port is published, and the app listens only on a loopback address the two
+containers share, so other containers cannot open it, not even one that joins
+their network. The way in is the tailnet address, over HTTPS.
+
+1. In the Tailscale admin console, turn on MagicDNS and HTTPS certificates
+   (DNS page) and create an auth key (Settings, Keys).
+2. Put the key in `.env` as `TS_AUTHKEY`. `TS_HOSTNAME` is the name it gets
+   in your tailnet (`smb-explorer` unless you change it), and `APP_USERNAME`
+   and `APP_PASSWORD` work as in the regular setup.
+3. Build and start both containers.
+
+   ```bash
+   docker compose -f compose.tailscale.yaml up -d --build
+   ```
+
+4. From a device in your tailnet, open `https://<name>.<your-tailnet>.ts.net`.
+   The first visit can take a moment while Tailscale fetches the certificate.
+5. Remove the auth key from `.env`. It is only used the first time; the
+   Tailscale container keeps its sign-in in a volume.
+
+The app's container is tested as this file defines it. The Tailscale half
+follows Tailscale's documentation and has not been run as part of this
+project, so check the address answers before you rely on it.
+
+#### Either way
+
+- Give the SMB server by IP address, or by a name the Docker host's DNS knows.
+  Names ending in `.local` do not resolve inside a container.
+- Anything that can use the Docker socket, and root on the host, can read
+  every volume and every container's settings, including the password in
+  `.env`. Keeping containers apart does not help against those.
+- To update: pull the new code and run the same command again. The volumes
+  are kept. Removing the `smbx-data` volume signs everyone out and drops the
+  previews.
+- Both setups use the same data volume. To change from one to the other, stop
+  the first with its own file and `down` in place of `up -d --build`, then
+  start the second.
+
 ## Before you put it on a network
 
 SMB Explorer is built for a network you trust, such as your home LAN. Read
@@ -129,7 +232,8 @@ npm run test:release
 ```
 
 The test share has to be running for it. The same steps run on GitHub for
-every push, pull request and version tag (`.github/workflows/ci.yml`).
+every push, pull request and version tag (`.github/workflows/ci.yml`), where
+the container image is built and started as well.
 
 The integration tests need ffmpeg as well. What the suite covers: address and
 path handling, range requests, the session cookie, the app's own sign-in

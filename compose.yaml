@@ -1,0 +1,58 @@
+# SMB Explorer on a Docker host: the regular setup. The one that puts it on a
+# Tailscale tailnet instead is compose.tailscale.yaml. See "Run it in Docker"
+# in the README.
+#
+#   docker compose up -d --build
+#
+# The app is published to the Docker host alone (127.0.0.1), so by itself this
+# does not put it on your network. How it is reached from other devices is
+# left to you: a reverse proxy with HTTPS on the host, a VPN, or
+# PUBLISH_ADDRESS in .env to put it on the network directly.
+#
+# Its data is in a volume only this container mounts, and it runs without
+# privileges on a read-only filesystem.
+#
+# Other containers on the same host can open a published port, even though
+# the app has a network to itself. The README shows how to run it with no
+# published port, which closes that.
+#
+# What none of this protects against: anything that can use the Docker socket,
+# or root on the host, can read every volume and every container's settings.
+
+name: smb-explorer
+
+services:
+  app:
+    build: .
+    image: smb-explorer
+    ports:
+      # host address : host port : the app's port in the container
+      - "${PUBLISH_ADDRESS:-127.0.0.1}:${PUBLISH_PORT:-3000}:3000"
+    environment:
+      # The app's own sign-in. Leave both empty to go without it.
+      APP_USERNAME: ${APP_USERNAME:-}
+      APP_PASSWORD: ${APP_PASSWORD:-}
+    volumes:
+      # The session key and the previews. Mounted into this container only.
+      - smbx-data:/app/.data
+    networks:
+      - smbx
+    # Everything outside the volume is read-only or gone on restart.
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=1000,gid=1000,mode=0700
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+
+networks:
+  # The app's own network. It is how the app reaches the SMB server, and where
+  # a proxy container of yours would join it.
+  smbx:
+
+volumes:
+  smbx-data:
