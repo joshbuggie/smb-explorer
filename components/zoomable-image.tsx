@@ -281,8 +281,8 @@ export function ZoomableImage({
         draggable={false}
         onLoad={onLoad}
         onError={onError}
-        className={`max-h-full max-w-full object-contain transition-opacity duration-150 will-change-transform ${
-          visible ? "opacity-100" : "opacity-0"
+        className={`max-h-full max-w-full object-contain will-change-transform ${
+          visible ? "photo-in" : "opacity-0"
         }`}
       />
     </div>

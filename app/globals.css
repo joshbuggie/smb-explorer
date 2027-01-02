@@ -72,3 +72,131 @@ body {
 .scrollbar-none::-webkit-scrollbar {
   display: none;
 }
+
+/* Moving between folders. Going into a folder brings its list in from the
+   right, and going back up brings the parent in from the left. The distance
+   is the width of a phone at most, so a wide window does not sweep its whole
+   width. */
+::view-transition-old(.nav-forward),
+::view-transition-old(.nav-back) {
+  animation: 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both folder-out;
+}
+::view-transition-new(.nav-forward),
+::view-transition-new(.nav-back) {
+  animation: 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both folder-in;
+}
+::view-transition-old(.nav-forward) {
+  --slide: max(-30%, -8rem);
+}
+::view-transition-new(.nav-forward) {
+  --slide: min(100%, 28rem);
+}
+::view-transition-old(.nav-back) {
+  --slide: min(30%, 8rem);
+}
+::view-transition-new(.nav-back) {
+  --slide: max(-100%, -28rem);
+}
+@keyframes folder-out {
+  to {
+    translate: var(--slide);
+    opacity: 0;
+  }
+}
+@keyframes folder-in {
+  from {
+    translate: var(--slide);
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+/* The header and the audio player hold still while the list slides behind
+   them. Their pictures leave out the blur of what is behind, so for the
+   length of the slide they are backed by their solid colour instead. */
+:root:active-view-transition-type(nav-forward, nav-back) {
+  &::view-transition-group(browse-header),
+  &::view-transition-group(player-bar) {
+    animation: none;
+    z-index: 1;
+  }
+  &::view-transition-group(browse-header) {
+    background: var(--bg);
+  }
+  &::view-transition-group(player-bar) {
+    background: var(--surface);
+  }
+  &::view-transition-old(browse-header),
+  &::view-transition-old(player-bar) {
+    display: none;
+  }
+  &::view-transition-new(browse-header),
+  &::view-transition-new(player-bar) {
+    animation: none;
+  }
+}
+
+/* A slide in progress must not swallow the next tap. */
+::view-transition {
+  pointer-events: none;
+}
+
+/* Opening and closing a photo or video. */
+.viewer {
+  animation: 220ms cubic-bezier(0.2, 0.8, 0.2, 1) viewer-in;
+}
+.viewer-closing {
+  animation: 160ms ease-in forwards viewer-out;
+}
+@keyframes viewer-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+@keyframes viewer-out {
+  to {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+/* Stepping through photos: the next one fades in over the one before, which
+   waits underneath and then goes. They are keyframes, not transitions, so a
+   photo the browser already holds fades in as well. */
+.photo-in {
+  animation: 200ms ease-out photo-in;
+}
+.photo-out {
+  animation: 300ms ease-out forwards photo-out;
+}
+@keyframes photo-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes photo-out {
+  40% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+  .viewer,
+  .viewer-closing,
+  .photo-in,
+  .photo-out {
+    animation-duration: 1ms;
+  }
+}

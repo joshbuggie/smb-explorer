@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { ChevronRight, LoaderCircle } from "lucide-react";
 import { browseHref } from "@/lib/paths";
+import { UP_A_FOLDER } from "@/lib/transitions";
 
 function Crumb({ label }: { label: string }) {
   const { pending } = useLinkStatus();
@@ -38,6 +39,7 @@ export function Breadcrumbs({ segments }: { segments: string[] }) {
           ) : (
             <Link
               href="/browse"
+              transitionTypes={UP_A_FOLDER}
               className="block rounded-md px-1.5 py-1 text-muted hover:bg-raised hover:text-text"
             >
               <Crumb label="Shares" />
@@ -56,6 +58,7 @@ export function Breadcrumbs({ segments }: { segments: string[] }) {
               ) : (
                 <Link
                   href={browseHref(segments.slice(0, i + 1))}
+                  transitionTypes={UP_A_FOLDER}
                   className="block rounded-md px-1.5 py-1 text-muted hover:bg-raised hover:text-text"
                 >
                   <Crumb label={segment} />

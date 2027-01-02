@@ -6,6 +6,7 @@ import { formatBytes } from "@/lib/format";
 import { extensionOf, mediaKind } from "@/lib/media";
 import { fileHref } from "@/lib/paths";
 import { usePref } from "@/lib/prefs";
+import { VIEWER_FADE_OUT_MS } from "@/lib/transitions";
 import type { Entry } from "@/lib/smb";
 import { usePlayer } from "./player";
 import { ZoomableImage } from "./zoomable-image";
@@ -15,8 +16,12 @@ type Props = {
   /** The folder's photos and videos, in the order shown. */
   items: Entry[];
   index: number;
+  /** Closed already, and still on screen only to fade out. */
+  closing: boolean;
   onClose: () => void;
   onStep: (delta: number) => void;
+  /** The fade out is over. */
+  onClosed: () => void;
 };
 
 const AUTO_NEXT_KEY = "smbx.autonext";
@@ -25,7 +30,7 @@ const AUTO_NEXT_KEY = "smbx.autonext";
 const STALL_DELAY = 6000;
 const WATCHED_EVENTS = ["loadedmetadata", "durationchange", "play", "pause", "loadeddata", "canplay", "error"];
 
-export function Viewer({ segments, items, index, onClose, onStep }: Props) {
+export function Viewer({ segments, items, index, closing, onClose, onStep, onClosed }: Props) {
   const item = items[index];
   const path = [...segments, item.name];
   const hasPrevious = index > 0;
@@ -40,6 +45,7 @@ export function Viewer({ segments, items, index, onClose, onStep }: Props) {
   const nextVideo = items.findIndex((entry, i) => i > index && mediaKind(entry.name) === "video");
 
   useEffect(() => {
+    if (closing) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         onClose();
@@ -51,11 +57,12 @@ export function Viewer({ segments, items, index, onClose, onStep }: Props) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, onStep]);
+  }, [closing, onClose, onStep]);
 
   // While open, the page behind must not scroll, and focus returns to the
   // row that opened the viewer once it closes.
   useEffect(() => {
+    if (closing) return;
     const previousFocus = document.activeElement;
     const root = document.documentElement;
     const previousOverflow = root.style.overflow;
@@ -65,6 +72,27 @@ export function Viewer({ segments, items, index, onClose, onStep }: Props) {
       root.style.overflow = previousOverflow;
       if (previousFocus instanceof HTMLElement) previousFocus.focus({ preventScroll: true });
     };
+  }, [closing]);
+
+  // A closed viewer fades out in silence, then goes.
+  useEffect(() => {
+    if (!closing) return;
+    dialog.current?.querySelector("video")?.pause();
+    const timer = setTimeout(onClosed, VIEWER_FADE_OUT_MS);
+    return () => clearTimeout(timer);
+  }, [closing, onClosed]);
+
+  // The photo being left stays underneath until the next one has loaded, so
+  // one fades into the other with no black in between.
+  const src = fileHref(path);
+  const [shown, setShown] = useState({ src, isVideo });
+  const [ghost, setGhost] = useState<{ src: string; fading: boolean } | null>(null);
+  if (shown.src !== src) {
+    setShown({ src, isVideo });
+    setGhost(shown.isVideo || isVideo ? null : { src: shown.src, fading: false });
+  }
+  const fadeGhost = useCallback(() => {
+    setGhost((current) => (current && !current.fading ? { ...current, fading: true } : current));
   }, []);
 
   // Fetch the photo that comes next, so flipping to it is immediate. Only one
@@ -88,7 +116,10 @@ export function Viewer({ segments, items, index, onClose, onStep }: Props) {
       aria-modal="true"
       aria-label={item.name}
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex flex-col bg-black text-white outline-none"
+      inert={closing}
+      className={`fixed inset-0 z-50 flex flex-col bg-black text-white outline-none ${
+        closing ? "viewer-closing" : "viewer"
+      }`}
     >
       <div className="flex shrink-0 items-center gap-1 px-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 pl-[max(0.375rem,env(safe-area-inset-left))] pr-[max(0.375rem,env(safe-area-inset-right))]">
         <button type="button" onClick={onClose} aria-label="Close" className={circleButton}>
@@ -123,14 +154,31 @@ export function Viewer({ segments, items, index, onClose, onStep }: Props) {
       </div>
 
       <div className="relative flex min-h-0 flex-1 items-center justify-center pb-[env(safe-area-inset-bottom)]">
+        {ghost ? (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              key={ghost.src}
+              src={ghost.src}
+              alt=""
+              draggable={false}
+              onAnimationEnd={() => setGhost(null)}
+              className={`max-h-full max-w-full object-contain ${ghost.fading ? "photo-out" : ""}`}
+            />
+          </div>
+        ) : null}
         {/* Videos share one player element: a phone lets the element that was
             started by a tap go on to the next video without another tap. */}
         <Stage
           key={isVideo ? "video" : item.name}
           name={item.name}
-          src={fileHref(path)}
+          src={src}
           downloadHref={fileHref(path, true)}
           onStep={onStep}
+          onSettled={fadeGhost}
           onPlay={player.pause}
           onEnded={() => {
             if (autoNext && nextVideo >= 0) onStep(nextVideo - index);
@@ -167,6 +215,7 @@ function Stage({
   src,
   downloadHref,
   onStep,
+  onSettled,
   onPlay,
   onEnded,
 }: {
@@ -174,6 +223,8 @@ function Stage({
   src: string;
   downloadHref: string;
   onStep: (delta: number) => void;
+  /** The file has loaded, or turned out not to load. */
+  onSettled: () => void;
   onPlay: () => void;
   onEnded: () => void;
 }) {
@@ -190,6 +241,10 @@ function Stage({
     setFailed(false);
     setStuck(false);
   }
+
+  useEffect(() => {
+    if (loaded || failed) onSettled();
+  }, [loaded, failed, onSettled]);
 
   // When the page is opened straight onto a file, the browser can finish (or
   // give up on) loading it before React attaches its event handlers, so the

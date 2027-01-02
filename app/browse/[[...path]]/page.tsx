@@ -1,26 +1,23 @@
-import { Suspense } from "react";
+import { ViewTransition } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { HardDrive, LogOut, TriangleAlert } from "lucide-react";
 import { disconnect } from "@/app/actions";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { FileBrowser } from "@/components/file-browser";
+import { LinkIcon } from "@/components/link-icon";
 import { browseHref, decodeSegments } from "@/lib/paths";
 import { getSession, type Credentials } from "@/lib/session";
+import { FOLDER_SLIDE, UP_A_FOLDER } from "@/lib/transitions";
 import { listDirectory, listShares, SmbFailure, type Entry } from "@/lib/smb";
 
 // Every folder is read live from the share, so there is nothing to prerender.
 export const instant = false;
 
-export default function BrowsePage({ params }: PageProps<"/browse/[[...path]]">) {
-  return (
-    <Suspense fallback={<BrowseSkeleton />}>
-      <Browse params={params} />
-    </Suspense>
-  );
-}
-
-async function Browse({ params }: Pick<PageProps<"/browse/[[...path]]">, "params">) {
+// The layout holds the Suspense boundary this waits in. It outlives the page,
+// so going from one folder to another keeps the old list on screen until the
+// new one has been read, and the two can slide past each other.
+export default async function BrowsePage({ params }: PageProps<"/browse/[[...path]]">) {
   const session = await getSession();
   if (!session) redirect("/");
 
@@ -45,29 +42,45 @@ async function Browse({ params }: Pick<PageProps<"/browse/[[...path]]">, "params
 
   const shown = segments ?? [];
   return (
-    <>
-      <Header session={session} segments={shown} />
-      <main className="mx-auto w-full max-w-5xl flex-1 px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6">
-        {failure ? (
-          <Failure failure={failure} segments={shown} />
-        ) : (
-          <FileBrowser key={shown.join("/")} segments={shown} entries={entries} />
-        )}
-      </main>
-    </>
+    // Keyed by folder, so each one leaves and arrives as its own picture. The
+    // header is left out of that picture (it has a transition name of its
+    // own), so the list slides while the header stays where it is. This has
+    // to be the page's outermost element: React plays a slide only for what
+    // is added or removed as a whole.
+    <ViewTransition key={shown.join("/")} enter={FOLDER_SLIDE} exit={FOLDER_SLIDE} default="none">
+      {/* One box from the top of the document down: after a navigation
+          Next.js scrolls until the top of the page's first element shows, and
+          for this one that is the very top, not the list under the header. */}
+      <div className="flex flex-1 flex-col">
+        <Header session={session} segments={shown} />
+        <main className="mx-auto w-full max-w-5xl flex-1 px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6">
+          {failure ? (
+            <Failure failure={failure} segments={shown} />
+          ) : (
+            <FileBrowser key={shown.join("/")} segments={shown} entries={entries} />
+          )}
+        </main>
+      </div>
+    </ViewTransition>
   );
 }
 
 function Header({ session, segments }: { session: Credentials; segments: string[] }) {
   return (
-    <header className="sticky top-0 z-10 border-b border-line bg-bg/85 pt-[env(safe-area-inset-top)] backdrop-blur">
+    <header
+      className="sticky top-0 z-10 border-b border-line bg-bg/85 pt-[env(safe-area-inset-top)] backdrop-blur"
+      style={{ viewTransitionName: "browse-header" }}
+    >
       <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-3 py-2.5 sm:px-6">
         <Link
           href="/browse"
+          transitionTypes={UP_A_FOLDER}
           className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-fg"
           aria-label="All shares"
         >
-          <HardDrive className="size-4.5" aria-hidden />
+          <LinkIcon className="size-4.5">
+            <HardDrive className="size-4.5" aria-hidden />
+          </LinkIcon>
         </Link>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold leading-tight">{session.host}</p>
@@ -133,41 +146,14 @@ function Failure({ failure, segments }: { failure: SmbFailure; segments: string[
         {!atRoot ? (
           <Link
             href={browseHref(segments.slice(0, -1))}
-            className="rounded-lg border border-line px-4 py-2 text-sm font-medium hover:bg-raised"
+            transitionTypes={UP_A_FOLDER}
+            className="flex items-center gap-2 rounded-lg border border-line px-4 py-2 text-sm font-medium hover:bg-raised"
           >
             Go up a folder
+            <LinkIcon className="size-4" />
           </Link>
         ) : null}
       </div>
     </div>
-  );
-}
-
-function BrowseSkeleton() {
-  return (
-    <>
-      <div className="border-b border-line pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-3 py-2.5 sm:px-6">
-          <div className="size-9 rounded-lg bg-raised" />
-          <div className="flex-1 space-y-1.5">
-            <div className="h-3 w-32 rounded bg-raised" />
-            <div className="h-2.5 w-20 rounded bg-raised" />
-          </div>
-        </div>
-        <div className="mx-auto h-10 w-full max-w-5xl px-3 sm:px-6" />
-      </div>
-      <div
-        className="mx-auto w-full max-w-5xl flex-1 animate-pulse px-3 pt-4 sm:px-6"
-        role="status"
-        aria-label="Loading folder"
-      >
-        {Array.from({ length: 8 }, (_, i) => (
-          <div key={i} className="flex h-14 items-center gap-3 border-b border-line/60">
-            <div className="size-9 rounded-lg bg-raised" />
-            <div className="h-3 rounded bg-raised" style={{ width: `${30 + ((i * 17) % 40)}%` }} />
-          </div>
-        ))}
-      </div>
-    </>
   );
 }

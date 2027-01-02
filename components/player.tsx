@@ -213,6 +213,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           <section
             aria-label="Audio player"
             className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
+            // Its own layer while a folder slides, so the list passes behind it.
+            style={{ viewTransitionName: "player-bar" }}
           >
             <input
               type="range"

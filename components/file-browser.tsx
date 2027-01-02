@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link, { useLinkStatus } from "next/link";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowDownNarrowWide,
@@ -29,6 +29,8 @@ import { browseHref, fileHref, searchHref, viewHref } from "@/lib/paths";
 import { useHydrated, usePref } from "@/lib/prefs";
 import { MIN_QUERY_LENGTH, SEARCH_LIMITS, type SearchEvent, type SearchHit } from "@/lib/search";
 import type { Entry } from "@/lib/smb";
+import { INTO_FOLDER } from "@/lib/transitions";
+import { LinkIcon } from "./link-icon";
 import { usePlayer } from "./player";
 import { Thumb } from "./thumb";
 import { Viewer } from "./viewer";
@@ -117,7 +119,7 @@ function EntryLink({
   const kind = kindOf(entry);
   if (kind === "folder") {
     return (
-      <Link href={browseHref(path)} className={className}>
+      <Link href={browseHref(path)} transitionTypes={INTO_FOLDER} className={className}>
         {children}
       </Link>
     );
@@ -160,11 +162,10 @@ function EntryLink({
 }
 
 function FolderTrailing() {
-  const { pending } = useLinkStatus();
-  return pending ? (
-    <LoaderCircle className="size-4 animate-spin" aria-label="Opening" />
-  ) : (
-    <ChevronRight className="size-4" aria-hidden />
+  return (
+    <LinkIcon className="size-4">
+      <ChevronRight className="size-4" aria-hidden />
+    </LinkIcon>
   );
 }
 
@@ -319,6 +320,16 @@ export function FileBrowser({ segments, entries }: { segments: string[]; entries
   const viewName = useSearchParams()?.get("view") ?? null;
   const viewIndex = viewName === null ? -1 : viewable.findIndex((e) => e.name === viewName);
   const openedHere = useRef(false);
+
+  // A viewer that was just closed stays for a moment, to fade out.
+  const [lastViewIndex, setLastViewIndex] = useState(viewIndex);
+  const [leaving, setLeaving] = useState(-1);
+  if (lastViewIndex !== viewIndex) {
+    setLastViewIndex(viewIndex);
+    setLeaving(viewIndex < 0 ? lastViewIndex : -1);
+  }
+  const shownIndex = viewIndex >= 0 ? viewIndex : leaving;
+  const closed = useCallback(() => setLeaving(-1), []);
 
   const open = useCallback((name: string) => {
     openedHere.current = true;
@@ -631,11 +642,14 @@ export function FileBrowser({ segments, entries }: { segments: string[]; entries
                     </EntryLink>
                     <Link
                       href={browseHref(folder)}
+                      transitionTypes={INTO_FOLDER}
                       aria-label={`Open the folder ${where}`}
                       title={`Open the folder ${where}`}
                       className={`flex size-10 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-text ${focusRing}`}
                     >
-                      <FolderOpen className="size-4" aria-hidden />
+                      <LinkIcon className="size-4">
+                        <FolderOpen className="size-4" aria-hidden />
+                      </LinkIcon>
                     </Link>
                   </li>
                 );
@@ -645,13 +659,15 @@ export function FileBrowser({ segments, entries }: { segments: string[]; entries
         </section>
       ) : null}
 
-      {viewIndex >= 0 ? (
+      {shownIndex >= 0 && shownIndex < viewable.length ? (
         <Viewer
           segments={segments}
           items={viewable}
-          index={viewIndex}
+          index={shownIndex}
+          closing={viewIndex < 0}
           onClose={close}
           onStep={step}
+          onClosed={closed}
         />
       ) : null}
     </>
